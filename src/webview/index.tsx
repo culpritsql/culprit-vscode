@@ -1,9 +1,10 @@
 import {
-  bindPlanViewerClipboard,
   DeadlockViewer,
   ExtendedEventsViewer,
   PlanDiffViewer,
   PlanViewer,
+  PlanViewerHostProvider,
+  type PlanViewerClipboardHandler,
   type Deadlock,
   type Engine,
   type ExtendedEventsBatch,
@@ -318,22 +319,19 @@ function StudioApp({ wasmUri, iconUri, bootState }: { wasmUri: string; iconUri?:
     return () => observer.disconnect();
   }, []);
 
-  // Wire @culpritsql/plan-viewer clipboard actions to VS Code host with navigator.clipboard fallback
-  useEffect(() => {
-    bindPlanViewerClipboard(async (text, label) => {
-      if (vscodeApi) {
-        vscodeApi.postMessage({ type: "copy", text, label });
-        showToast(label ? `Copied ${label.toLowerCase()}` : "Copied to clipboard");
-        return true;
-      }
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+  const copyViewerText = useCallback<PlanViewerClipboardHandler>(async (text, label) => {
+    if (vscodeApi) {
+      vscodeApi.postMessage({ type: "copy", text, label });
+    } else {
+      try {
         await navigator.clipboard.writeText(text);
-        showToast(label ? `Copied ${label.toLowerCase()}` : "Copied to clipboard");
-        return true;
+      } catch {
+        showToast("Clipboard unavailable");
+        return false;
       }
-      return false;
-    });
-    return () => bindPlanViewerClipboard(null);
+    }
+    showToast(label || "Copied to clipboard");
+    return true;
   }, [showToast]);
 
   const executeXelParse = useCallback(
@@ -1342,49 +1340,51 @@ function StudioApp({ wasmUri, iconUri, bootState }: { wasmUri: string; iconUri?:
       )}
 
       <main className="vs-canvas">
-        {activeView?.kind === "plan" && mode === "plan" && (
-          <PlanViewer
-            plan={activeView.plan}
-            title={activeView.title}
-            theme={theme}
-          />
-        )}
+        <PlanViewerHostProvider clipboard={copyViewerText}>
+          {activeView?.kind === "plan" && mode === "plan" && (
+            <PlanViewer
+              plan={activeView.plan}
+              title={activeView.title}
+              theme={theme}
+            />
+          )}
 
-        {activeView?.kind === "compare" && mode === "compare" && (
-          <PlanDiffViewer
-            a={activeView.a}
-            b={activeView.b}
-            diff={activeView.diff}
-            nameA={activeView.nameA}
-            nameB={activeView.nameB}
-            theme={theme}
-          />
-        )}
+          {activeView?.kind === "compare" && mode === "compare" && (
+            <PlanDiffViewer
+              a={activeView.a}
+              b={activeView.b}
+              diff={activeView.diff}
+              nameA={activeView.nameA}
+              nameB={activeView.nameB}
+              theme={theme}
+            />
+          )}
 
-        {activeView?.kind === "deadlock" && mode === "deadlock" && currentDeadlock && (
-          <div className="vs-deadlock-wrap">
-            {activeView.deadlocks.length > 1 && (
-              <div className="vs-cycle-bar">
-                <span>Deadlock cycle:</span>
-                {activeView.deadlocks.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`vs-sample-chip ${activeView.index === idx ? "on" : ""}`}
-                    onClick={() => setActiveView({ ...activeView, index: idx })}
-                  >
-                    Cycle {idx + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-            <DeadlockViewer deadlock={currentDeadlock} theme={theme} />
-          </div>
-        )}
+          {activeView?.kind === "deadlock" && mode === "deadlock" && currentDeadlock && (
+            <div className="vs-deadlock-wrap">
+              {activeView.deadlocks.length > 1 && (
+                <div className="vs-cycle-bar">
+                  <span>Deadlock cycle:</span>
+                  {activeView.deadlocks.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`vs-sample-chip ${activeView.index === idx ? "on" : ""}`}
+                      onClick={() => setActiveView({ ...activeView, index: idx })}
+                    >
+                      Cycle {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <DeadlockViewer deadlock={currentDeadlock} theme={theme} />
+            </div>
+          )}
 
-        {activeView?.kind === "events" && mode === "events" && (
-          <ExtendedEventsViewer batch={activeView.batch} theme={theme} />
-        )}
+          {activeView?.kind === "events" && mode === "events" && (
+            <ExtendedEventsViewer batch={activeView.batch} theme={theme} />
+          )}
+        </PlanViewerHostProvider>
 
         {(!activeView ||
           (mode === "plan" && activeView.kind !== "plan") ||
